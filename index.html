@@ -1419,6 +1419,51 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
   var isoMin = isoLocal(dateMin);
   champDate.min = isoMin;
 
+  /* ----- Protections anti-spam (invisibles pour les clientes) -----
+     1. Champ piège « _honey » : rempli par les robots, jamais par une humaine.
+     2. Délai minimum : un envoi moins de 4 s après l'affichage de la page
+        ne peut pas être une vraie demande remplie à la main.
+     3. Filtre de contenu : liens et mots de spam évidents dans le nom ou le
+        message (une vraie demande de gâteau n'en contient pas).
+     Dans les trois cas, on n'envoie rien et on affiche la confirmation
+     normale, pour ne pas indiquer au robot ce qui l'a bloqué.
+     Le captcha FormSubmit ne s'applique qu'aux envois en POST classique :
+     l'envoi actuel est en AJAX, on le garde tel quel (_captcha reste à
+     "false") et ces trois protections font le tri. */
+  var affichagePage = performance.now();
+  var DELAI_MINIMUM_MS = 4000;
+  function sansAccents(texte){
+    return texte.toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[’‘]/g, "'");
+  }
+  var EXTENSIONS_LIEN = "com|fr|net|org|io|info|biz|xyz|top|online|site|store|shop|ru|cn|uk|de|es|it|be|ch|ca|eu|me|co|link|click|live|pro|agency|digital|marketing";
+  var MOTS_SPAM = [
+    "crypto", "cryptomonnaie", "bitcoin", "ethereum", "forex", "trading",
+    "casino", "paris sportifs", "viagra", "cialis", "pharmacie en ligne",
+    "seo", "backlink", "backlinks", "referencement", "marketing digital",
+    "augmenter votre trafic", "plus de visiteurs", "agence web",
+    "investissement", "investir dans", "rendement garanti", "revenus passifs",
+    "argent facile", "gagner de l'argent", "work from home",
+    "pret d'argent", "pret personnel", "pret rapide", "pret immobilier",
+    "offre de pret", "demande de pret", "credit rapide", "credit sans justificatif",
+    "loterie", "vous avez gagne", "reclamer votre prix",
+    "escort", "porno", "rencontres coquines", "followers", "abonnes instagram"
+  ];
+  function contientSpam(texte){
+    var t = sansAccents(texte);
+    /* Les adresses e-mail citées dans le message ne sont pas des liens. */
+    t = t.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g, " ");
+    if (/(https?:\/\/|www\.)/.test(t)) return true;
+    if (new RegExp("\\b[a-z0-9][a-z0-9-]*\\.(" + EXTENSIONS_LIEN + ")\\b").test(t)) return true;
+    if (new RegExp("\\b[a-z0-9-]+\\s*(\\[\\.\\]|\\(\\.\\))\\s*(" + EXTENSIONS_LIEN + ")\\b").test(t)) return true;
+    if (/\b[a-z0-9-]+\s+(point|dot)\s+(com|fr|net|org|io)\b/.test(t)) return true;
+    for (var i = 0; i < MOTS_SPAM.length; i++){
+      if (new RegExp("\\b" + MOTS_SPAM[i] + "\\b").test(t)) return true;
+    }
+    return false;
+  }
+
   function validerChamp(id, test){
     var champ = document.getElementById(id);
     var ok = test(champ.value.trim());
@@ -1499,9 +1544,21 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
       + "?subject=" + encodeURIComponent(sujet)
       + "&body=" + encodeURIComponent(lignes.join("\n"));
 
-    /* Anti-spam : si le champ piège est rempli, on n'envoie rien */
-    if (document.getElementById("pot-de-miel").value !== ""){
+    /* Anti-spam silencieux : champ piège rempli, envoi trop rapide ou
+       contenu suspect -> on n'envoie rien, confirmation normale affichée. */
+    var tropRapide = (performance.now() - affichagePage) < DELAI_MINIMUM_MS;
+    /* Un remplissage automatique du navigateur peut copier le prénom, le nom
+       ou l'e-mail dans le champ piège : ce n'est pas un robot, on laisse passer. */
+    var miel = document.getElementById("pot-de-miel").value.trim().toLowerCase();
+    var mielSuspect = miel !== "" && miel !== email.toLowerCase() &&
+      miel !== prenom.toLowerCase() && miel !== nom.toLowerCase() &&
+      miel !== telephone.toLowerCase() &&
+      miel !== (prenom + " " + nom).toLowerCase();
+    if (mielSuspect || tropRapide ||
+        contientSpam(prenom + " " + nom + " " + message)){
       confirmation.classList.add("visible");
+      confirmation.scrollIntoView({behavior: reduit ? "auto" : "smooth", block: "nearest"});
+      confirmation.focus({preventScroll: true});
       return;
     }
 
@@ -1526,7 +1583,7 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
         "Message": message,
         "_subject": sujet,
         "_template": "table",
-        "_captcha": "false",
+        "_captcha": "false", /* captcha FormSubmit incompatible avec l'AJAX : voir anti-spam ci-dessus */
         "_replyto": email,
         "_honey": ""
       })

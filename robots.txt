@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://clemcha91.github.io/lesdelicesdepupuce.fr/sitemap.xml

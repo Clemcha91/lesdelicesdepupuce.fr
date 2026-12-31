@@ -157,6 +157,7 @@ nav.principal a:hover::after{transform:scaleX(1)}
 .carte-service .corps{padding:24px 24px 26px;display:flex;flex-direction:column;flex:1}
 .carte-service h3{font-size:1.42rem;margin-bottom:9px}
 .carte-service p{margin:0 0 20px;flex:1}
+.carte-service .precision-service{flex:none;margin:-8px 0 18px;font-size:.95rem;color:var(--prune)}
 .lien-galerie{
   align-self:flex-start;display:inline-flex;align-items:center;gap:8px;min-height:44px;
   padding:9px 20px;border-radius:999px;background:var(--rose-soft);color:var(--prune);
@@ -646,6 +647,7 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
           <div class="corps">
             <h3>Gâteaux sur mesure</h3>
             <p>Des créations personnalisées qui donnent vie à vos idées, pour un anniversaire, un mariage ou simplement pour le plaisir.</p>
+            <p class="precision-service"><strong>Number cakes :</strong> 10 parts minimum.</p>
             <button class="lien-galerie" type="button" data-filtre-cible="gateaux">Voir la galerie <span aria-hidden="true">→</span></button>
           </div>
         </article>
@@ -777,7 +779,7 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
       <div class="conditions revele">
         <div class="condition">
           <p class="grand"><em>6</em> personnes minimum</p>
-          <p>Pour des créations généreuses, à partager.</p>
+          <p>Pour des créations généreuses, à partager. Number cakes : 10 parts minimum.</p>
         </div>
         <div class="condition">
           <p class="grand"><em>3</em> jours à l’avance (J-3)</p>
@@ -869,14 +871,14 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
             </div>
             <div class="champ">
               <label for="personnes">Nombre de personnes</label>
-              <input id="personnes" name="personnes" type="number" min="6" step="1" inputmode="numeric">
-              <span class="indice">Min 6 pers.</span>
-              <span class="erreur">Les commandes commencent à 6 personnes.</span>
+              <input id="personnes" name="personnes" type="number" min="6" step="1" inputmode="numeric" aria-describedby="indice-personnes erreur-personnes">
+              <span class="indice" id="indice-personnes">Min 6 pers. · Number cake : 10 parts min.</span>
+              <span class="erreur" id="erreur-personnes">Les commandes commencent à 6 personnes.</span>
             </div>
             <fieldset class="champ plein" id="groupe-type">
               <legend>Type de création <span class="requis" aria-hidden="true">*</span></legend>
               <div class="choix">
-                <label class="choix-item"><input type="checkbox" name="type" value="Number Cake">Number Cake</label>
+                <label class="choix-item"><input type="checkbox" name="type" value="Number Cake">Number Cake · 10 parts min.</label>
                 <label class="choix-item"><input type="checkbox" name="type" value="Layer Cake">Layer Cake</label>
                 <label class="choix-item"><input type="checkbox" name="type" value="Mignardises">Mignardises</label>
                 <label class="choix-item"><input type="checkbox" name="type" value="Gâteau personnalisé">Gâteau personnalisé</label>
@@ -1425,11 +1427,20 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
         ne peut pas être une vraie demande remplie à la main.
      3. Filtre de contenu : liens et mots de spam évidents dans le nom ou le
         message (une vraie demande de gâteau n'en contient pas).
-     Dans les trois cas, on n'envoie rien et on affiche la confirmation
+     4. Signaux géographiques du navigateur : beaucoup de spams venaient des
+        États-Unis. Le site est statique, sans adresse IP côté serveur, donc
+        pas de vraie géolocalisation : on bloque seulement si les DEUX
+        signaux sont hors France, fuseau horaire différent de Europe/Paris
+        ET langue du navigateur ne commençant pas par « fr ». Si l'un des
+        deux est français, on laisse passer, pour ne pas bloquer une cliente
+        française en voyage ou avec un téléphone en anglais. Un robot qui
+        simule un navigateur français passerait ce filtre, mais resterait
+        pris par le champ piège, le délai et le filtre de contenu.
+     Dans tous ces cas, on n'envoie rien et on affiche la confirmation
      normale, pour ne pas indiquer au robot ce qui l'a bloqué.
      Le captcha FormSubmit ne s'applique qu'aux envois en POST classique :
      l'envoi actuel est en AJAX, on le garde tel quel (_captcha reste à
-     "false") et ces trois protections font le tri. */
+     "false") et ces protections font le tri. */
   var affichagePage = performance.now();
   var DELAI_MINIMUM_MS = 4000;
   function sansAccents(texte){
@@ -1463,6 +1474,19 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
     }
     return false;
   }
+  /* Lu au moment de l'envoi. Signal absent ou illisible : on laisse passer,
+     pour ne jamais bloquer une vraie cliente sur un doute. */
+  function signauxHorsFrance(){
+    try {
+      var fuseau = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      var langue = navigator.language ||
+        (navigator.languages && navigator.languages[0]) || "";
+      if (!fuseau || !langue) return false;
+      return fuseau !== "Europe/Paris" && !/^fr([_-]|$)/i.test(langue);
+    } catch (e) {
+      return false;
+    }
+  }
 
   function validerChamp(id, test){
     var champ = document.getElementById(id);
@@ -1481,6 +1505,22 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
     document.getElementById("groupe-type").classList.toggle("invalide", !ok);
     return ok;
   }
+  /* Minimum général : 6 personnes. Number cake : 10 parts minimum.
+     Le champ reste facultatif : vide, il ne bloque pas l'envoi. */
+  function validerPersonnes(){
+    var champ = document.getElementById("personnes");
+    var numberCake = typesChoisis().indexOf("Number Cake") !== -1;
+    var minimum = numberCake ? 10 : 6;
+    champ.min = String(minimum);
+    document.getElementById("erreur-personnes").textContent = numberCake
+      ? "Les number cakes sont à partir de 10 parts minimum."
+      : "Les commandes commencent à 6 personnes.";
+    var valeur = champ.value.trim();
+    var ok = valeur === "" || Number(valeur) >= minimum;
+    champ.closest(".champ").classList.toggle("invalide", !ok);
+    champ.setAttribute("aria-invalid", ok ? "false" : "true");
+    return ok;
+  }
   ["prenom","nom","telephone","email","personnes","date","message"].forEach(function(id){
     document.getElementById(id).addEventListener("input", function(){
       this.closest(".champ").classList.remove("invalide");
@@ -1489,6 +1529,9 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
   formulaire.querySelectorAll('input[name="type"]').forEach(function(c){
     c.addEventListener("change", function(){
       document.getElementById("groupe-type").classList.remove("invalide");
+      /* Cocher ou décocher « Number Cake » change le minimum applicable :
+         on revérifie tout de suite le nombre de personnes déjà saisi. */
+      validerPersonnes();
     });
   });
 
@@ -1502,7 +1545,7 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
     ok = validerChamp("telephone", function(v){ return v.replace(/[^0-9]/g, "").length >= 8; }) && ok;
     ok = validerChamp("email", function(v){ return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); }) && ok;
     ok = validerChamp("date", function(v){ return v !== "" && v >= isoMin; }) && ok;
-    ok = validerChamp("personnes", function(v){ return v === "" || Number(v) >= 6; }) && ok;
+    ok = validerPersonnes() && ok;
     ok = validerType() && ok;
     ok = validerChamp("message", function(v){ return v.length >= 5; }) && ok;
     if (!ok){
@@ -1544,8 +1587,9 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
       + "?subject=" + encodeURIComponent(sujet)
       + "&body=" + encodeURIComponent(lignes.join("\n"));
 
-    /* Anti-spam silencieux : champ piège rempli, envoi trop rapide ou
-       contenu suspect -> on n'envoie rien, confirmation normale affichée. */
+    /* Anti-spam silencieux : champ piège rempli, envoi trop rapide, contenu
+       suspect ou signaux du navigateur hors France (fuseau et langue) ->
+       on n'envoie rien, confirmation normale affichée. */
     var tropRapide = (performance.now() - affichagePage) < DELAI_MINIMUM_MS;
     /* Un remplissage automatique du navigateur peut copier le prénom, le nom
        ou l'e-mail dans le champ piège : ce n'est pas un robot, on laisse passer. */
@@ -1554,7 +1598,7 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
       miel !== prenom.toLowerCase() && miel !== nom.toLowerCase() &&
       miel !== telephone.toLowerCase() &&
       miel !== (prenom + " " + nom).toLowerCase();
-    if (mielSuspect || tropRapide ||
+    if (mielSuspect || tropRapide || signauxHorsFrance() ||
         contientSpam(prenom + " " + nom + " " + message)){
       confirmation.classList.add("visible");
       confirmation.scrollIntoView({behavior: reduit ? "auto" : "smooth", block: "nearest"});
@@ -1600,6 +1644,7 @@ footer{background:var(--prune-dark);color:#eadcf2;padding:48px 0 0}
       if (envoye){
         formulaire.reset();
         champDate.min = isoMin;
+        validerPersonnes(); /* remet le minimum à 6 après décochage */
         confirmation.classList.add("visible");
         confirmation.scrollIntoView({behavior: reduit ? "auto" : "smooth", block: "nearest"});
         confirmation.focus({preventScroll: true});
